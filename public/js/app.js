@@ -182,6 +182,7 @@ function orderDetail(id) {
   <div class="foot" style="justify-content:flex-start;margin-top:8px">
     <a class="btn primary" href="/api/orders/${o.id}/invoice.pdf" target="_blank">📄 Invoice PDF</a>
     <a class="btn" href="/api/orders/${o.id}/invoice.pdf?download=1">⬇ Download</a>
+    <button class="btn" onclick="regenerateInvoice('${o.id}')">🔄 Regenerate invoice</button>
     ${o.phone ? `<a class="btn" target="_blank" href="${waLink(o, msg)}">💬 WhatsApp update</a>` : ''}
     <button class="btn" onclick="navigator.clipboard.writeText('${trackUrl(o)}').then(()=>toast('Tracking link copied'))">🔗 Copy tracking link</button>
     <button class="btn" onclick="orderForm('${o.id}')">Edit</button>
@@ -196,6 +197,13 @@ async function markPaid(id) {
   const o = S.orders.find((x) => x.id === id);
   await api('PUT', '/api/orders/' + id, { amountPaid: totals(o).total });
   await loadAll(); route(); orderDetail(id); toast('Marked paid');
+}
+async function regenerateInvoice(id) {
+  if (!confirmDo("Regenerate this invoice? It keeps its number and is dated today.")) return;
+  try {
+    const o = await api('POST', `/api/orders/${id}/invoice/regenerate`);
+    await loadAll(); route(); orderDetail(id); toast(`Invoice ${o.invoiceNo} regenerated`);
+  } catch (e) { toast(e.message); }
 }
 async function confirmOrder(id) {
   const o = await api('POST', `/api/orders/${id}/confirm`);

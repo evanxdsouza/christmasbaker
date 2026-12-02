@@ -306,17 +306,32 @@ app.delete('/api/orders/:id', (req, res) => {
   res.sendStatus(204);
 });
 
+// The first invoice of an order takes the next number; it keeps that number from then on.
+function ensureInvoiceNo(o) {
+  if (o.invoiceNo) return;
+  const s = db().settings;
+  o.invoiceNo = `${s.invoicePrefix || ''}${String(s.nextInvoiceNo || 1).padStart(4, '0')}`;
+  o.invoiceDate = Date.now();
+  s.nextInvoiceNo = (s.nextInvoiceNo || 1) + 1;
+  store.save();
+}
+
+// Regenerate: same invoice number, dated today.
+app.post('/api/orders/:id/invoice/regenerate', (req, res) => {
+  const o = db().orders.find((x) => x.id === req.params.id);
+  if (!o) return res.sendStatus(404);
+  if (o.status === 'Pending') return res.status(400).json({ error: 'Confirm this order before invoicing it' });
+  ensureInvoiceNo(o);
+  o.invoiceDate = Date.now();
+  store.save();
+  res.json(o);
+});
+
 app.get('/api/orders/:id/invoice.pdf', (req, res) => {
   const o = db().orders.find((x) => x.id === req.params.id);
   if (!o) return res.sendStatus(404);
   if (o.status === 'Pending') return res.status(400).send('Confirm this order before invoicing it');
-  if (!o.invoiceNo) {
-    const s = db().settings;
-    o.invoiceNo = `${s.invoicePrefix || ''}${String(s.nextInvoiceNo || 1).padStart(4, '0')}`;
-    o.invoiceDate = Date.now();
-    s.nextInvoiceNo = (s.nextInvoiceNo || 1) + 1;
-    store.save();
-  }
+  ensureInvoiceNo(o);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="Invoice-${o.invoiceNo}-${o.customerName.replace(/[^\w]+/g, '_')}.pdf"`);
   renderInvoice(o, db().settings, res);
