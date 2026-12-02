@@ -46,8 +46,10 @@ function renderInvoice(order, settings, res) {
   line(`Customer: ${order.customerName}`);
   if (order.phone) line(`Phone: ${order.phone}`);
   if (order.address) { const h = doc.heightOfString(`Address: ${order.address}`, { width: TW }); doc.text(`Address: ${order.address}`, L, y, { width: TW }); y += h + 4; }
-  const cakeNames = [...new Set((order.items || []).map((i) => i.name))].join(', ');
-  line(`Cake: ${cakeNames || 'Custom order'}`);
+  const itemNames = [...new Set((order.items || []).map((i) => i.name))].join(', ');
+  const itemsLine = `Items: ${itemNames || 'Custom order'}`;
+  doc.text(itemsLine, L, y, { width: TW });
+  y += doc.heightOfString(itemsLine, { width: TW }) + 2; // a long list wraps onto more lines
   const qty = (order.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
   line(`Quantity: ${qty || '—'}`);
   y += 16;
