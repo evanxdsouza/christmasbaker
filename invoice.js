@@ -29,12 +29,9 @@ function renderInvoice(order, settings, res) {
   const cur = settings.currency || '₹';
   const t = orderTotals(order);
 
-  // Logo: crop the chef + wordmark out of the wreath artwork
-  const src = path.join(__dirname, 'public', 'logo-wreath.png');
-  const cw = 150, s = cw / 245, ch = 318 * s;
-  doc.save().rect((W - cw) / 2, 40, cw, ch).clip();
-  doc.image(src, (W - cw) / 2 - 395 * s, 40 - 328 * s, { width: 1031 * s });
-  doc.restore();
+  // Logo: the chef + wordmark, centred
+  const ch = 150;
+  doc.image(path.join(__dirname, 'public', 'logo.png'), (W - ch) / 2, 40, { width: ch });
 
   let y = 40 + ch + 25;
   doc.font('B').fontSize(24).fillColor('#000').text('INVOICE', 0, y, { align: 'center', width: W });
