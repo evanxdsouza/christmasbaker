@@ -6,7 +6,7 @@ const CATEGORIES = ['Cakes', 'Cookies', 'Pastries', 'Sweets', 'Gift Boxes', 'Sav
 const ASSET_TAGS = ['Logo', 'Product photo', 'Packaging', 'Social media', 'Invoice / documents', 'General'];
 const EXPENSE_CATS = ['Ingredients', 'Packaging', 'Delivery', 'Marketing', 'Gas & utilities', 'Equipment', 'Other'];
 
-const S = { settings: {}, products: [], orders: [], customers: [], assets: [], ingredients: [], expenses: [], ui: { orderView: 'list', orderFilter: 'open', q: '', cat: 'All', tag: 'All', acctView: 'summary', acctPeriod: 'all' } };
+const S = { settings: {}, products: [], orders: [], customers: [], assets: [], ingredients: [], expenses: [], ui: { orderView: 'list', orderFilter: 'open', q: '', cat: 'All', tag: 'All', acctView: 'summary', acctPeriod: 'all', salesPeriod: 'all' } };
 
 // ---------- helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -63,6 +63,7 @@ const ROUTES = [
   { id: 'dashboard', label: 'Dashboard', icon: '🎄', render: dashboard },
   { id: 'orders', label: 'Orders', icon: '🧾', render: orders, badge: () => S.orders.filter((o) => o.status === 'New' || o.status === 'Pending').length },
   { id: 'products', label: 'Products', icon: '🍰', render: products },
+  { id: 'sales', label: 'Sold per product', icon: '📊', render: sales },
   { id: 'recipes', label: 'Recipes & costing', icon: '🥣', render: recipes },
   { id: 'assets', label: 'Assets', icon: '🖼️', render: assets },
   { id: 'customers', label: 'Customers', icon: '👥', render: customers },
@@ -99,7 +100,7 @@ async function dashboard() {
     <div class="card stat"><div class="n">${st.open}</div><div class="l">Open orders</div></div>
     <div class="card stat"><div class="n">${money(st.revenue)}</div><div class="l">Total sales</div></div>
     <div class="card stat red"><div class="n">${money(st.outstanding)}</div><div class="l">Payment pending</div></div>
-    <a class="card stat ${st.profit < 0 ? 'red' : ''}" href="#/accounts" style="text-decoration:none"><div class="n">${money(st.profit)}</div><div class="l">Profit (delivered orders − expenses)</div></a>
+    <a class="card stat ${st.profit < 0 ? 'red' : ''}" href="#/accounts" style="text-decoration:none"><div class="n">${money(st.profit)}</div><div class="l">Profit (delivered orders − cost of cakes − expenses)</div></a>
   </div>
   <div class="grid cols2" style="margin-top:16px">
     <div class="card"><h3>Upcoming deliveries</h3>
@@ -109,7 +110,7 @@ async function dashboard() {
       <div style="display:grid;gap:8px;margin-top:10px">${FLOW.map((s) => `<div style="display:flex;justify-content:space-between"><span>${s}</span><b>${st.byStatus[s]}</b></div>`).join('')}</div>
       ${st.lowStock.length ? `<hr><h3>Low on ingredients</h3><div class="chips" style="margin-top:8px">${st.lowStock.map((i) => `<span class="chip red">${esc(i.name)}: ${i.stock} ${esc(i.unit)}</span>`).join('')}</div>` : ''}
     </div>
-    <div class="card"><h3>Best sellers</h3>
+    <div class="card"><h3>Best sellers <a class="small" href="#/sales" style="font-family:Inter;font-weight:400">see all</a></h3>
       ${st.top.length ? `<table>${st.top.map((t) => `<tr><td>${esc(t.name)}</td><td class="r muted">${t.qty} sold</td><td class="r"><b>${money(t.revenue)}</b></td></tr>`).join('')}</table>` : empty('🍪', 'Sales will show up here.')}
     </div>
     <div class="card"><h3>Sales by month</h3>
@@ -579,6 +580,45 @@ async function removeRecipe() {
   await putVariant((v) => (v.recipe = null)); toast('Recipe removed');
 }
 
+// ---------- sold per product ----------
+// Delivered = handed over; On order = confirmed but not delivered yet. Pending catalog requests and cancelled orders don't count.
+function sales() {
+  const u = S.ui;
+  const { from = '', to = '' } = PERIODS[u.salesPeriod][1]();
+  setActions(`<select style="width:auto" onchange="S.ui.salesPeriod=this.value;route()">${Object.entries(PERIODS).map(([k, [l]]) => `<option value="${k}" ${u.salesPeriod === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
+  const delivAt = (o) => ([...o.history].reverse().find((h) => h.status === 'Delivered') || {}).at || o.created;
+  const inPeriod = (ms) => { const d = new Date(ms).toISOString().slice(0, 10); return (!from || d >= from) && (!to || d <= to); };
+  const groups = new Map();
+  for (const o of S.orders) {
+    if (o.status === 'Pending' || o.status === 'Cancelled') continue;
+    const done = o.status === 'Delivered';
+    if (!inPeriod(done ? delivAt(o) : o.created)) continue;
+    for (const i of o.items) {
+      const p = S.products.find((x) => x.id === i.productId);
+      const key = p ? p.id : 'custom:' + i.name;
+      const g = groups.get(key) || { name: p ? p.name : i.name, sizes: new Map(), delivered: 0, open: 0, revenue: 0 };
+      const size = (p && (i.description || '').startsWith(p.name) ? i.description.slice(p.name.length).replace(/^[\s–-]+/, '') : '') || '—';
+      const z = g.sizes.get(size) || { size, delivered: 0, open: 0, revenue: 0 };
+      for (const t of [g, z]) { if (done) { t.delivered += i.qty; t.revenue += i.qty * i.unitPrice; } else t.open += i.qty; }
+      g.sizes.set(size, z); groups.set(key, g);
+    }
+  }
+  const rows = [...groups.values()].sort((a, b) => b.delivered + b.open - (a.delivered + a.open));
+  const tot = rows.reduce((t, g) => ({ delivered: t.delivered + g.delivered, open: t.open + g.open, revenue: t.revenue + g.revenue }), { delivered: 0, open: 0, revenue: 0 });
+  const n = (x) => (x ? x : '<span class="muted">—</span>');
+  $('#view').innerHTML = rows.length ? `<div class="grid stats">
+      <div class="card stat"><div class="n">${tot.delivered}</div><div class="l">Pieces delivered</div></div>
+      <div class="card stat"><div class="n">${tot.open}</div><div class="l">Pieces still on order</div></div>
+      <div class="card stat"><div class="n">${money(tot.revenue)}</div><div class="l">Sales from delivered pieces</div></div>
+    </div>
+    <div class="card table-wrap" style="padding:6px;margin-top:16px"><table><tr><th>Product</th><th class="r">Delivered</th><th class="r">On order</th><th class="r">Total</th><th class="r">Sales</th></tr>
+    ${rows.map((g) => `<tr><td><b>${esc(g.name)}</b></td><td class="r"><b>${n(g.delivered)}</b></td><td class="r">${n(g.open)}</td><td class="r"><b>${g.delivered + g.open}</b></td><td class="r"><b>${g.revenue ? money(g.revenue) : n(0)}</b></td></tr>
+      ${g.sizes.size > 1 || [...g.sizes.keys()][0] !== '—' ? [...g.sizes.values()].map((z) => `<tr class="small muted"><td style="padding-left:22px">${esc(z.size)}</td><td class="r">${n(z.delivered)}</td><td class="r">${n(z.open)}</td><td class="r">${z.delivered + z.open}</td><td class="r">${z.revenue ? money(z.revenue) : ''}</td></tr>`).join('') : ''}`).join('')}
+    <tr><td><b>Total</b></td><td class="r"><b>${tot.delivered}</b></td><td class="r"><b>${tot.open}</b></td><td class="r"><b>${tot.delivered + tot.open}</b></td><td class="r"><b>${money(tot.revenue)}</b></td></tr></table></div>
+    <p class="small muted">Delivered counts by delivery date; orders still open count by the date they were placed. Sales are at list price, before order discounts.</p>`
+    : empty('📊', 'No orders in this period yet.');
+}
+
 // ---------- accounts ----------
 const PERIODS = {
   all: ['All time', () => ({})],
@@ -603,11 +643,13 @@ async function accounts() {
     <tr><th colspan="2">Expenses</th></tr>${list(pl.expense) || '<tr><td colspan="2" class="muted small">None yet</td></tr>'}
     <tr><td><b>Total expenses</b></td><td class="r"><b>${money(pl.totalExpense)}</b></td></tr>
     <tr><td><b>${pl.profit < 0 ? 'Loss' : 'Profit'}</b></td><td class="r" style="color:${pl.profit < 0 ? 'var(--red)' : 'var(--green)'};font-size:18px"><b>${money(pl.profit)}</b></td></tr></table>
-    <p class="small muted">Sales count once the order is Delivered. Your own time isn't an expense here — the profit is what you earned for it.</p></div>`;
+    <p class="small muted">Sales and the cost of the cakes in them count once the order is Delivered. Ingredients, packaging and gas you buy sit in Baking stock until then. Your own time isn't an expense here — the profit is what you earned for it.</p>
+    ${A.uncosted.length ? `<p class="small" style="color:var(--red)">⚠ No cost set for ${A.uncosted.map(esc).join(', ')} — give ${A.uncosted.length === 1 ? 'it' : 'them'} a recipe or a cost on the Products page, or profit is overstated.</p>` : ''}</div>`;
   const bsCard = `<div class="card"><h3>Balance sheet <span class="small muted" style="font-family:Inter">${u.acctPeriod === 'all' ? 'today' : 'at end of period'}</span></h3><table style="margin-top:8px">
     <tr><th colspan="2">What the business has</th></tr>${list(bs.assets)}<tr><td><b>Total assets</b></td><td class="r"><b>${money(bs.totalAssets)}</b></td></tr>
     <tr><th colspan="2">What it owes</th></tr>${list(bs.liabilities) || '<tr><td colspan="2" class="muted small">Nothing</td></tr>'}<tr><td><b>Total liabilities</b></td><td class="r"><b>${money(bs.totalLiabilities)}</b></td></tr>
     <tr><th colspan="2">Owner's equity</th></tr>${list(bs.equity)}<tr><td>Profit kept in the business</td><td class="r">${money(bs.profitToDate)}</td></tr><tr><td><b>Total equity</b></td><td class="r"><b>${money(bs.totalEquity)}</b></td></tr></table>
+    ${A.stock < 0 ? `<p class="small muted">Baking stock is below zero: more ingredients, packaging and gas went into delivered cakes than you've logged buying. Log those purchases as expenses to bring it back up.</p>` : ''}
     <p class="small ${bs.balanced ? 'muted' : ''}" style="${bs.balanced ? '' : 'color:var(--red)'}">${bs.balanced ? '✓ Assets = Liabilities + Equity' : '⚠ Not balancing — please check manual journal entries'}</p></div>`;
 
   if (u.acctView === 'summary') {
