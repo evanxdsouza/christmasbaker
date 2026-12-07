@@ -370,7 +370,7 @@ app.get('/api/stats', (req, res) => {
   const totalOf = (o) => orderTotals(o).total;
   const revenue = live.reduce((s, o) => s + totalOf(o), 0);
   const collected = live.reduce((s, o) => s + Math.min(orderTotals(o).paid, totalOf(o)), 0);
-  const cogs = live.reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty * (i.cost || 0), 0), 0);
+  const cogs = live.reduce((s, o) => s + accounting.orderCost(o, db()).cost, 0);
   const spend = expenses.reduce((s, e) => s + e.amount, 0);
   const byStatus = Object.fromEntries(STATUSES.map((s) => [s, orders.filter((o) => o.status === s).length]));
   const top = {};
@@ -379,7 +379,7 @@ app.get('/api/stats', (req, res) => {
   for (const o of live) { const m = new Date(o.created).toISOString().slice(0, 7); months[m] = (months[m] || 0) + totalOf(o); }
   res.json({
     orders: orders.length, open: orders.filter((o) => !['Delivered', 'Cancelled'].includes(o.status)).length,
-    revenue, collected, outstanding: revenue - collected, cogs, spend, profit: accounting.report(db()).pnl.profit, // same figure as the Accounts page; recipe costs aren't subtracted again on top of logged expenses
+    revenue, collected, outstanding: revenue - collected, cogs, spend, profit: accounting.report(db()).pnl.profit, // same figure as the Accounts page: sales − cost of cakes sold − other expenses
     byStatus, top: Object.values(top).sort((a, b) => b.revenue - a.revenue).slice(0, 6), months,
     lowStock: ingredients.filter((i) => i.stock <= i.reorder), products: products.length,
   });
