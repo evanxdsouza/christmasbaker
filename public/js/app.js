@@ -236,6 +236,7 @@ function drawOrderForm(ex) {
     ${field('Delivery address', `<textarea id="f_address" rows="2">${val('address')}</textarea>`, 'full')}
     ${field('Delivery / pickup date', `<input type="date" id="f_deliveryDate" value="${val('deliveryDate')}">`)}
     ${field('Type', `<select id="f_deliveryType">${['Delivery', 'Pickup', 'Courier'].map((x) => `<option ${draft.deliveryType === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`)}
+    <div class="full"><label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:14px;color:var(--ink)"><input id="f_invoiceShowDelivery" type="checkbox" style="width:auto" ${draft.invoiceShowDelivery ? 'checked' : ''}> Show delivery / pickup date on invoice</label></div>
   </div>
   <hr><h3>Items</h3>
   <div class="items" id="items"></div>
@@ -269,6 +270,7 @@ function drawTotals() {
 function syncDraft() {
   for (const k of ['customerName', 'phone', 'address', 'deliveryDate', 'deliveryType', 'source', 'notes']) if ($('#f_' + k)) draft[k] = $('#f_' + k).value;
   for (const k of ['shipping', 'discount', 'amountPaid']) if ($('#f_' + k)) draft[k] = +$('#f_' + k).value || 0;
+  if ($('#f_invoiceShowDelivery')) draft.invoiceShowDelivery = $('#f_invoiceShowDelivery').checked;
   $$('#items input').forEach((inp) => { const i = draft.items[+inp.dataset.n]; if (i) i[inp.dataset.k] = inp.dataset.k === 'description' ? inp.value : +inp.value || 0; });
 }
 async function saveOrder(id) {

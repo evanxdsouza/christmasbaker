@@ -222,7 +222,7 @@ app.post('/api/orders', (req, res) => {
     id: store.uid(), number: nextOrderNumber(), trackCode: trackCode(), created: Date.now(),
     customerName: b.customerName, phone: b.phone || '', address: b.address || '',
     items: cleanItems(b.items), shipping: Number(b.shipping) || 0, discount: Number(b.discount) || 0,
-    amountPaid: Number(b.amountPaid) || 0, deliveryDate: b.deliveryDate || '', deliveryType: b.deliveryType || 'Delivery',
+    amountPaid: Number(b.amountPaid) || 0, deliveryDate: b.deliveryDate || '', deliveryType: b.deliveryType || 'Delivery', invoiceShowDelivery: !!b.invoiceShowDelivery,
     notes: b.notes || '', source: b.source || 'Instagram', status: 'New', history: [{ status: 'New', at: Date.now() }],
   };
   upsertCustomer(o);
@@ -238,6 +238,7 @@ app.put('/api/orders/:id', (req, res) => {
   const prevStatus = o.status;
   for (const k of ['customerName', 'phone', 'address', 'deliveryDate', 'deliveryType', 'notes', 'source']) if (k in b) o[k] = b[k];
   for (const k of ['shipping', 'discount', 'amountPaid']) if (k in b) o[k] = Number(b[k]) || 0;
+  if ('invoiceShowDelivery' in b) o.invoiceShowDelivery = !!b.invoiceShowDelivery;
   if ('items' in b) o.items = cleanItems(b.items);
   if (b.status && o.status !== 'Pending' && b.status !== o.status && STATUSES.includes(b.status)) { // Pending orders only leave that state through /confirm
     o.status = b.status;

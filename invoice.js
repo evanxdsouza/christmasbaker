@@ -41,7 +41,9 @@ function renderInvoice(order, settings, res) {
   const line = (txt) => { doc.text(txt, L, y); y += 15; };
   if (settings.fssai) line(`FSSAI No: ${settings.fssai}`);
   line(`Invoice No: ${order.invoiceNo || order.number}`);
-  line(`Date: ${new Date(order.invoiceDate || order.created).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}`);
+  const longDate = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+  line(`Date: ${longDate(order.invoiceDate || order.created)}`);
+  if (order.invoiceShowDelivery && order.deliveryDate) line(`${order.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery'} Date: ${longDate(order.deliveryDate)}`);
   y += 12;
   line(`Customer: ${order.customerName}`);
   if (order.phone) line(`Phone: ${order.phone}`);
