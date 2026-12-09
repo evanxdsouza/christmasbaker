@@ -33,6 +33,7 @@ const payChip = (o) => {
 
 async function api(method, url, body) {
   const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { location.href = '/login'; throw new Error('Sign in again'); }
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.statusText); }
   return r.status === 204 ? null : r.json();
 }

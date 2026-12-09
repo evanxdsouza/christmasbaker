@@ -5,6 +5,12 @@ Order, product, invoice and tracking manager for a home bakery.
     npm install
     npm start        # http://localhost:3000
 
+Set the admin password once (stores a salted hash in the data folder; run it again to change it, which signs everyone out):
+
+    node set-password.js '<password>'
+
+Everything needs that password except the customer pages: `/catalog`, `/track`, their APIs, uploaded files and the token-protected `/mcp` endpoint. `ADMIN_PASSWORD` in the environment works too, if no password file exists.
+
 Data lives in `data/db.json`, uploads in `uploads/` (Settings → Download backup exports the data).
 
 - **Dashboard** – open orders, sales, pending payments, profit, best sellers, low ingredients

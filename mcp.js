@@ -3,6 +3,7 @@
 // so the AI goes through exactly the same rules as the web app.
 // Connect with  https://<host>/mcp/<token>  (or /mcp with "Authorization: Bearer <token>").
 const crypto = require('crypto');
+const { INTERNAL_KEY } = require('./auth');
 const store = require('./db');
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -136,7 +137,7 @@ async function handle(msg, token, ctx) {
 module.exports = function mount(app, port) {
   // REST calls on loopback, so tools share every rule (validation, stock, costing) with the web app
   const api = async (method, url, body) => {
-    const r = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { 'X-Internal-Key': INTERNAL_KEY, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const data = r.status === 204 ? null : await r.json().catch(() => null);
     if (!r.ok) throw new Error(data?.error || (r.status === 404 ? 'Not found — check the id' : `${r.status} ${r.statusText}`));
     return data;

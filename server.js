@@ -7,11 +7,13 @@ const { renderInvoice, orderTotals } = require('./invoice');
 const Costing = require('./public/js/costing');
 const accounting = require('./accounting');
 const market = require('./aiprices');
+const auth = require('./auth');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const STATUSES = ['New', 'Confirmed', 'Baking', 'Ready', 'Out for delivery', 'Delivered', 'Cancelled'];
 
+auth.install(app, express);
 app.use(express.json({ limit: '2mb' }));
 app.use('/uploads', express.static(path.join(store.STORAGE, 'uploads')));
 app.use(express.static(path.join(__dirname, 'public')));
