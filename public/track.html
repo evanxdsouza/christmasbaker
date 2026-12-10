@@ -25,12 +25,15 @@ async function go(){
   const r=await fetch('/api/track/'+encodeURIComponent(c)+'?phone='+encodeURIComponent(p));
   if(!r.ok){out.innerHTML='<p style="color:var(--red);margin-top:14px">We couldn\'t find that order. Please check the code (and phone digits, if using an order number).</p>';return}
   const o=await r.json(), idx=FLOW.indexOf(o.status);
-  const date=o.deliveryDate?new Date(o.deliveryDate+'T00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'}):'';
+  const fd=d=>new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+  const days=[...new Set(o.items.map(i=>i.deliveryDate).filter(Boolean))].sort();
+  const date=days.length===1?fd(days[0]):'';
+  const schedule=days.length>1?`<p class="muted">${esc(o.deliveryType)} in ${days.length} parts:</p><p class="small">${days.map(d=>`<b>${fd(d)}</b><br><span class="muted">${o.items.filter(i=>i.deliveryDate===d).map(i=>`${i.qty}× ${esc(i.description)}`).join(', ')}</span>`).join('<br>')}${o.items.some(i=>!i.deliveryDate)?`<br><b>Date to be confirmed</b><br><span class="muted">${o.items.filter(i=>!i.deliveryDate).map(i=>`${i.qty}× ${esc(i.description)}`).join(', ')}</span>`:''}</p>`:'';
   out.innerHTML=`<hr><h3>Hi ${esc(o.customerName)}! Order ${esc(o.number)}</h3>
   ${o.status==='Cancelled'?'<p><span class="chip grey">Cancelled</span></p>':`<div class="steps">${FLOW.map((s,i)=>`<div class="step ${i<idx?'done':i===idx?'done now':''}">${s}</div>`).join('')}</div>`}
   <p><b>${esc(MSG[o.status]||o.status)}</b></p>
   ${date?`<p class="muted">${esc(o.deliveryType)}: ${date}</p>`:''}
-  <p class="small muted">${o.items.map(i=>`${i.qty}× ${esc(i.description)}`).join('<br>')}</p>
+  ${schedule||`<p class="small muted">${o.items.map(i=>`${i.qty}× ${esc(i.description)}`).join('<br>')}</p>`}
   <p class="small">Questions? ${o.business.phone?`Call/WhatsApp ${esc(o.business.phone)}`:''} ${o.business.instagram?`· Instagram ${esc(o.business.instagram)}`:''}</p>`;
 }
 document.getElementById('go').onclick=go;

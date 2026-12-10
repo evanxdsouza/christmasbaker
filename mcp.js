@@ -31,7 +31,8 @@ const FIELDS = `Fields — products: name, category, description, variants[{labe
 customers: name, phone, address, notes. ingredients: name, unit (g/kg/ml/l/pcs), stock, reorder, cost (per unit), autoPrice, marketQuery.
 expenses: date (YYYY-MM-DD), category, description, amount. assets: name, file (URL), type, tag.
 journal (create only): debit, credit (account codes from get_accounts), amount, date, memo.
-orders (update only): status (New, Confirmed, Baking, Ready, Out for delivery, Delivered, Cancelled), amountPaid, deliveryDate, deliveryType, address, phone, notes, items, shipping, discount.`;
+orders (update only): status (New, Confirmed, Baking, Ready, Out for delivery, Delivered, Cancelled), amountPaid, deliveryDate, deliveryType, address, phone, notes, items, shipping, discount.
+An order item can have its own deliveryDate (YYYY-MM-DD) when one order goes out on several days; blank means the order's deliveryDate. Sending items replaces the whole list, so send every item.`;
 
 const TOOLS = [
   { name: 'get_dashboard', description: 'Business overview: order counts by status, revenue, collected, outstanding, profit, best sellers, low-stock ingredients.', inputSchema: obj({}), annotations: RO, run: (c) => c.api('GET', '/api/stats') },
@@ -75,8 +76,8 @@ const TOOLS = [
     description: 'Create a new customer order (needs the "create orders" permission on this connection). Confirm the details with the user first. Look up product ids/prices with list products.',
     inputSchema: obj({
       customerName: str('Customer name'), phone: str('Phone / WhatsApp'), address: str('Delivery address'),
-      items: { type: 'array', items: obj({ productId: str('Product id'), name: str('Item name incl. size, e.g. "Traditional Fruit Cake – 750 g"'), qty: { type: 'number' }, unitPrice: { type: 'number' }, cost: { type: 'number', description: 'Cost per unit (from the product variant)' } }, ['name', 'qty', 'unitPrice']) },
-      deliveryDate: str('YYYY-MM-DD'), deliveryType: str('Delivery or Pickup', { enum: ['Delivery', 'Pickup'] }),
+      items: { type: 'array', items: obj({ productId: str('Product id'), name: str('Item name incl. size, e.g. "Traditional Fruit Cake – 750 g"'), qty: { type: 'number' }, unitPrice: { type: 'number' }, cost: { type: 'number', description: 'Cost per unit (from the product variant)' }, deliveryDate: str('YYYY-MM-DD, only when this item goes out on a different day from the order') }, ['name', 'qty', 'unitPrice']) },
+      deliveryDate: str('YYYY-MM-DD (the main delivery day; items can override it)'), deliveryType: str('Delivery or Pickup', { enum: ['Delivery', 'Pickup'] }),
       shipping: { type: 'number' }, discount: { type: 'number' }, amountPaid: { type: 'number', description: 'Advance already paid' },
       source: str('Where the order came from, e.g. Instagram, WhatsApp'), notes: str('Notes'),
     }, ['customerName', 'items']),

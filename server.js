@@ -70,7 +70,11 @@ function upsertCustomer(o) {
 
 const cleanItems = (items = []) => items
   .filter((i) => i && (i.name || i.description))
-  .map((i) => ({ productId: i.productId || '', name: i.name || i.description, description: i.description || i.name, qty: Number(i.qty) || 1, unitPrice: Number(i.unitPrice) || 0, cost: Number(i.cost) || 0 }));
+  .map((i) => ({
+    productId: i.productId || '', name: i.name || i.description, description: i.description || i.name, qty: Number(i.qty) || 1, unitPrice: Number(i.unitPrice) || 0, cost: Number(i.cost) || 0,
+    // An item can go out on its own day; blank means it goes with the order's delivery date.
+    deliveryDate: /^\d{4}-\d{2}-\d{2}$/.test(i.deliveryDate || '') ? i.deliveryDate : '',
+  }));
 
 // Deduct product stock (when tracked) as orders are confirmed; restore if cancelled.
 function adjustStock(order, dir) {
@@ -347,7 +351,7 @@ app.get('/api/track/:code', (req, res) => {
   // Order numbers are guessable, so those need the last 4 phone digits; the random code is enough on its own.
   if (!o || (o.number.toLowerCase() === req.params.code.toLowerCase() && !(phone && o.phone.replace(/\D/g, '').endsWith(phone.slice(-4))))) return res.status(404).json({ error: 'Order not found' });
   const s = db().settings;
-  res.json({ number: o.number, customerName: o.customerName.split(' ')[0], status: o.status, history: o.history, deliveryDate: o.deliveryDate, deliveryType: o.deliveryType, items: o.items.map((i) => ({ description: i.description, qty: i.qty })), business: { name: s.businessName, phone: s.phone, instagram: s.instagram }, statuses: STATUSES });
+  res.json({ number: o.number, customerName: o.customerName.split(' ')[0], status: o.status, history: o.history, deliveryDate: o.deliveryDate, deliveryType: o.deliveryType, items: o.items.map((i) => ({ description: i.description, qty: i.qty, deliveryDate: i.deliveryDate || o.deliveryDate })), business: { name: s.businessName, phone: s.phone, instagram: s.instagram }, statuses: STATUSES });
 });
 
 // ---- public catalog (customer facing) ------------------------------------

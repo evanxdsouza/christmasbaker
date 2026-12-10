@@ -70,6 +70,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:#fbf3e4}
 .sheet h2{margin-bottom:14px}
 .sheet .foot{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
 .items .row{display:grid;grid-template-columns:2fr 70px 100px 100px 30px;gap:8px;margin-bottom:8px;align-items:center}
+#items .row{grid-template-columns:2fr 70px 100px 140px 100px 30px}
 .items .row.h{font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:600;margin-bottom:2px}
 .totals{margin-left:auto;width:260px;margin-top:10px}
 .totals div{display:flex;justify-content:space-between;padding:3px 0}
@@ -114,6 +115,7 @@ hr{border:0;border-top:1px solid var(--line);margin:16px 0}
   main{padding:10px 16px 60px}
   .form{grid-template-columns:1fr}
   .items .row{grid-template-columns:1fr 60px 80px 30px}.items .row .lt{display:none}
+  #items .row{grid-template-columns:1fr 60px 80px 30px}#items .row .dd{grid-column:1/4;grid-row:2}#items .row.h .dd{display:none}
   .table-wrap{overflow:auto}
 }
 @media print{.side,.top,.toolbar{display:none}}

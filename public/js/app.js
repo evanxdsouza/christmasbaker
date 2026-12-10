@@ -23,6 +23,12 @@ const totals = (o) => {
   const paid = +o.amountPaid || 0;
   return { sub, total, paid, balance: total - paid };
 };
+// One order can go out on several days: each item may carry its own deliveryDate, blank = the order's main date.
+const itemDate = (o, i) => i.deliveryDate || o.deliveryDate || '';
+const orderDates = (o) => [...new Set(o.items.map((i) => itemDate(o, i)).filter(Boolean))].sort();
+const nextDate = (o) => { const d = orderDates(o); return d.find((x) => x >= today()) || d[d.length - 1] || ''; };
+const fdates = (o) => { const d = orderDates(o); return d.length > 1 ? `${fdate(nextDate(o))} <span class="chip grey" title="${d.map(fdate).join(', ')}">${d.length} days</span>` : fdate(d[0]); };
+const itemsOn = (o, d) => o.items.filter((i) => itemDate(o, i) === d);
 const payChip = (o) => {
   if (o.status === 'Cancelled') return '';
   const t = totals(o);
@@ -92,7 +98,12 @@ async function refresh() { await loadAll(); route(); }
 async function dashboard() {
   const st = await api('GET', '/api/stats');
   setActions('<button class="btn primary" onclick="orderForm()">+ New order</button>');
-  const upcoming = S.orders.filter((o) => !['Delivered', 'Cancelled', 'Pending'].includes(o.status)).sort((a, b) => (a.deliveryDate || '9999').localeCompare(b.deliveryDate || '9999')).slice(0, 6);
+  // One row per delivery day, so an order split over several days shows on each of them
+  const upcoming = S.orders.filter((o) => !['Delivered', 'Cancelled', 'Pending'].includes(o.status)).flatMap((o) => {
+    const d = orderDates(o);
+    const ahead = d.filter((x) => x >= today());
+    return (ahead.length ? ahead : d.length ? [d[d.length - 1]] : ['']).map((date) => ({ o, date, items: date ? itemsOn(o, date) : o.items, split: d.length > 1 }));
+  }).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999')).slice(0, 6);
   const months = Object.entries(st.months).sort().slice(-6);
   const max = Math.max(1, ...months.map((m) => m[1]));
   $('#view').innerHTML = `
@@ -105,7 +116,7 @@ async function dashboard() {
   </div>
   <div class="grid cols2" style="margin-top:16px">
     <div class="card"><h3>Upcoming deliveries</h3>
-      ${upcoming.length ? `<table>${upcoming.map((o) => `<tr class="click" onclick="orderDetail('${o.id}')"><td><b>${esc(o.customerName)}</b><div class="small muted">${o.number} · ${o.items.reduce((s, i) => s + i.qty, 0)} items</div></td><td>${fdate(o.deliveryDate)}</td><td class="r"><span class="chip ${STATUS_CHIP[o.status]}">${o.status}</span></td></tr>`).join('')}</table>` : empty('🎁', 'No open orders right now.')}
+      ${upcoming.length ? `<table>${upcoming.map(({ o, date, items, split }) => `<tr class="click" onclick="orderDetail('${o.id}')"><td><b>${esc(o.customerName)}</b><div class="small muted">${o.number} · ${split ? items.map((i) => `${i.qty}× ${esc(i.description)}`).join(', ') : `${items.reduce((s, i) => s + i.qty, 0)} items`}</div></td><td>${fdate(date)}${split ? '<div class="small muted">part of order</div>' : ''}</td><td class="r"><span class="chip ${STATUS_CHIP[o.status]}">${o.status}</span></td></tr>`).join('')}</table>` : empty('🎁', 'No open orders right now.')}
     </div>
     <div class="card"><h3>Orders by stage</h3>
       <div style="display:grid;gap:8px;margin-top:10px">${FLOW.map((s) => `<div style="display:flex;justify-content:space-between"><span>${s}</span><b>${st.byStatus[s]}</b></div>`).join('')}</div>
@@ -140,10 +151,10 @@ function orders() {
   else if (u.orderView === 'board') {
     body = `<div class="board">${STATUSES.filter((s) => s !== 'Cancelled').map((s) => {
       const c = list.filter((o) => o.status === s);
-      return `<div class="col"><h4>${s}<span>${c.length}</span></h4>${c.map((o) => `<div class="tile" onclick="orderDetail('${o.id}')"><b>${esc(o.customerName)}</b><div class="small muted">${o.number} · ${fdate(o.deliveryDate)}</div><div class="small">${o.items.map((i) => `${i.qty}× ${esc(i.description)}`).join(', ')}</div><div style="display:flex;justify-content:space-between;margin-top:6px"><b>${money(totals(o).total)}</b>${payChip(o)}</div></div>`).join('')}</div>`;
+      return `<div class="col"><h4>${s}<span>${c.length}</span></h4>${c.map((o) => `<div class="tile" onclick="orderDetail('${o.id}')"><b>${esc(o.customerName)}</b><div class="small muted">${o.number} · ${fdates(o)}</div><div class="small">${o.items.map((i) => `${i.qty}× ${esc(i.description)}`).join(', ')}</div><div style="display:flex;justify-content:space-between;margin-top:6px"><b>${money(totals(o).total)}</b>${payChip(o)}</div></div>`).join('')}</div>`;
     }).join('')}</div>`;
   } else {
-    body = list.length ? `<div class="card table-wrap" style="padding:6px"><table><tr><th>Order</th><th>Customer</th><th>Delivery</th><th>Status</th><th>Payment</th><th class="r">Total</th></tr>${list.map((o) => `<tr class="click" onclick="orderDetail('${o.id}')"><td><b>${o.number}</b><div class="small muted">${fdate(o.created)}</div></td><td>${esc(o.customerName)}<div class="small muted">${esc(o.phone)}</div></td><td>${fdate(o.deliveryDate)}<div class="small muted">${esc(o.deliveryType)}</div></td><td><span class="chip ${STATUS_CHIP[o.status]}">${o.status}</span></td><td>${payChip(o)}</td><td class="r"><b>${money(totals(o).total)}</b></td></tr>`).join('')}</table></div>` : empty('🔍', 'Nothing matches.');
+    body = list.length ? `<div class="card table-wrap" style="padding:6px"><table><tr><th>Order</th><th>Customer</th><th>Delivery</th><th>Status</th><th>Payment</th><th class="r">Total</th></tr>${list.map((o) => `<tr class="click" onclick="orderDetail('${o.id}')"><td><b>${o.number}</b><div class="small muted">${fdate(o.created)}</div></td><td>${esc(o.customerName)}<div class="small muted">${esc(o.phone)}</div></td><td>${fdates(o)}<div class="small muted">${esc(o.deliveryType)}</div></td><td><span class="chip ${STATUS_CHIP[o.status]}">${o.status}</span></td><td>${payChip(o)}</td><td class="r"><b>${money(totals(o).total)}</b></td></tr>`).join('')}</table></div>` : empty('🔍', 'Nothing matches.');
   }
   const banner = pending.length ? `<div class="card" style="border-color:var(--red);margin-bottom:16px"><h3 style="color:var(--red)">Requests from the catalog (${pending.length})</h3><p class="muted small">Sent from the public catalog with a temporary id. Confirm one to turn it into a regular order.</p><table>${pending.map((o) => `<tr><td><b>${o.number}</b><div class="small muted">${fdate(o.created)}</div></td><td>${esc(o.customerName)}${o.notes ? `<div class="small muted">📝 ${esc(o.notes)}</div>` : ''}</td><td class="small">${o.items.map((i) => `${i.qty}× ${esc(i.description)}`).join('<br>')}</td><td class="r"><b>${money(totals(o).total)}</b></td><td class="r" style="white-space:nowrap"><button class="btn sm green" onclick="confirmOrder('${o.id}')">Confirm order</button> <button class="btn sm" onclick="orderForm('${o.id}')">Edit order</button> <button class="btn sm danger" onclick="delOrder('${o.id}')">Delete order</button></td></tr>`).join('')}</table></div>` : '';
   $('#view').innerHTML = banner + toolbar + body;
@@ -165,15 +176,17 @@ function orderDetail(id) {
   const o = S.orders.find((x) => x.id === id); if (!o) return;
   const t = totals(o);
   const next = FLOW[FLOW.indexOf(o.status) + 1];
-  const msg = `Hi ${o.customerName.split(' ')[0]}! 🎄 Your order ${o.number} from ${S.settings.businessName} is now *${o.status}*.` + (o.deliveryDate ? ` Delivery: ${fdate(o.deliveryDate)}.` : '') + ` Track it here: ${trackUrl(o)}`;
+  const dates = orderDates(o), split = dates.length > 1;
+  const when = split ? ` ${o.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery'} days: ${dates.map((d) => `${fdate(d)} (${itemsOn(o, d).map((i) => `${i.qty}× ${i.description}`).join(', ')})`).join('; ')}.` : dates.length ? ` ${o.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery'}: ${fdate(dates[0])}.` : '';
+  const msg = `Hi ${o.customerName.split(' ')[0]}! 🎄 Your order ${o.number} from ${S.settings.businessName} is now *${o.status}*.` + when + ` Track it here: ${trackUrl(o)}`;
   modal(`
   <div style="display:flex;justify-content:space-between;gap:10px;align-items:start"><div><h2>${o.number} · ${esc(o.customerName)}</h2><div class="muted small">Placed ${fdate(o.created)} · via ${esc(o.source)}${o.trackCode ? ` · Track code <b>${o.trackCode}</b>` : ''}</div></div><button class="btn sm" onclick="closeModal()">✕</button></div>
   ${statusSteps(o)}
   <div class="grid cols2" style="gap:12px;margin:8px 0">
     <div><label>Contact</label>${esc(o.phone) || '—'}<div class="small muted">${esc(o.address) || 'No address'}</div></div>
-    <div><label>${esc(o.deliveryType)}</label>${fdate(o.deliveryDate)}${o.notes ? `<div class="small muted">📝 ${esc(o.notes)}</div>` : ''}</div>
+    <div><label>${esc(o.deliveryType)}${split ? ` · ${dates.length} days` : ''}</label>${split ? dates.map((d) => `<div><b>${fdate(d)}</b> <span class="small muted">${itemsOn(o, d).map((i) => `${i.qty}× ${esc(i.description)}`).join(', ')}</span></div>`).join('') + (itemsOn(o, '').length ? `<div><b>No date yet</b> <span class="small muted">${itemsOn(o, '').map((i) => `${i.qty}× ${esc(i.description)}`).join(', ')}</span></div>` : '') : fdate(dates[0])}${o.notes ? `<div class="small muted">📝 ${esc(o.notes)}</div>` : ''}</div>
   </div>
-  <table><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr>${o.items.map((i) => `<tr><td>${esc(i.description)}</td><td class="r">${i.qty}</td><td class="r">${money(i.unitPrice)}</td><td class="r">${money(i.qty * i.unitPrice)}</td></tr>`).join('')}</table>
+  <table><tr><th>Item</th>${split ? '<th>Date</th>' : ''}<th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr>${[...o.items].sort((a, b) => split ? (itemDate(o, a) || '9999').localeCompare(itemDate(o, b) || '9999') : 0).map((i) => `<tr><td>${esc(i.description)}</td>${split ? `<td>${fdate(itemDate(o, i))}</td>` : ''}<td class="r">${i.qty}</td><td class="r">${money(i.unitPrice)}</td><td class="r">${money(i.qty * i.unitPrice)}</td></tr>`).join('')}</table>
   <div class="totals"><div><span>Subtotal</span><span>${money(t.sub)}</span></div>${o.shipping ? `<div><span>Shipping</span><span>${money(o.shipping)}</span></div>` : ''}${o.discount ? `<div><span>Discount</span><span>-${money(o.discount)}</span></div>` : ''}<div class="grand"><span>Total</span><span>${money(t.total)}</span></div><div><span>Paid</span><span>${money(t.paid)}</span></div><div style="color:${t.balance > 0 ? 'var(--red)' : 'var(--green)'}"><b>Balance</b><b>${money(t.balance)}</b></div></div>
   <hr>
   ${o.status === 'Pending' ? `<div class="foot" style="justify-content:flex-start"><button class="btn green" onclick="confirmOrder('${o.id}')">Confirm order</button><button class="btn" onclick="orderForm('${o.id}')">Edit order</button><button class="btn danger" onclick="delOrder('${o.id}')">Delete order</button></div>` : `<div class="foot" style="justify-content:flex-start">
@@ -237,10 +250,11 @@ function drawOrderForm(ex) {
     ${field('Delivery address', `<textarea id="f_address" rows="2">${val('address')}</textarea>`, 'full')}
     ${field('Delivery / pickup date', `<input type="date" id="f_deliveryDate" value="${val('deliveryDate')}">`)}
     ${field('Type', `<select id="f_deliveryType">${['Delivery', 'Pickup', 'Courier'].map((x) => `<option ${draft.deliveryType === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`)}
-    <div class="full"><label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:14px;color:var(--ink)"><input id="f_invoiceShowDelivery" type="checkbox" style="width:auto" ${draft.invoiceShowDelivery ? 'checked' : ''}> Show delivery / pickup date on invoice</label></div>
+    <div class="full"><label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:14px;color:var(--ink)"><input id="f_invoiceShowDelivery" type="checkbox" style="width:auto" ${draft.invoiceShowDelivery ? 'checked' : ''}> Show delivery / pickup date(s) on invoice</label></div>
   </div>
   <hr><h3>Items</h3>
   <div class="items" id="items"></div>
+  <p class="small muted" style="margin:0 0 8px">Delivering on more than one day? Give those items their own date. Items without a date go on the order's delivery / pickup date.</p>
   <div class="toolbar"><select id="pickProduct" style="flex:1"><option value="">+ Add a product…</option>${S.products.filter((p) => p.active).map((p) => p.variants.length ? p.variants.map((v, i) => `<option value="${p.id}|${i}">${esc(p.name)} — ${esc(v.label)} (${money(v.price)})</option>`).join('') : `<option value="${p.id}|-1">${esc(p.name)}</option>`).join('')}</select><button class="btn" onclick="draft.items.push({name:'Custom item',description:'Custom item',qty:1,unitPrice:0,cost:0});syncDraft();drawOrderForm(${ex ? `S.orders.find(o=>o.id==='${ex.id}')` : 'null'})">+ Custom line</button></div>
   <div class="form">
     ${field('Shipping', `<input type="number" min="0" id="f_shipping" value="${draft.shipping}">`)}
@@ -260,7 +274,7 @@ function drawOrderForm(ex) {
   ['shipping', 'discount', 'amountPaid'].forEach((k) => ($('#f_' + k).oninput = () => { syncDraft(); drawTotals(); }));
 }
 function drawItems() {
-  $('#items').innerHTML = draft.items.length ? `<div class="row h"><span>Description</span><span>Qty</span><span>Unit price</span><span class="lt">Line total</span><span></span></div>` + draft.items.map((i, n) => `<div class="row"><input data-n="${n}" data-k="description" value="${esc(i.description)}"><input data-n="${n}" data-k="qty" type="number" min="1" value="${i.qty}"><input data-n="${n}" data-k="unitPrice" type="number" min="0" value="${i.unitPrice}"><span class="lt r" id="lt${n}">${money(i.qty * i.unitPrice)}</span><button class="btn sm danger" onclick="syncDraft();draft.items.splice(${n},1);drawOrderForm(${draft.id ? `S.orders.find(o=>o.id==='${draft.id}')` : 'null'})">✕</button></div>`).join('') : '<p class="muted small">No items yet — pick a product below.</p>';
+  $('#items').innerHTML = draft.items.length ? `<div class="row h"><span>Description</span><span>Qty</span><span>Unit price</span><span class="dd">Deliver on</span><span class="lt">Line total</span><span></span></div>` + draft.items.map((i, n) => `<div class="row"><input data-n="${n}" data-k="description" value="${esc(i.description)}"><input data-n="${n}" data-k="qty" type="number" min="1" value="${i.qty}"><input data-n="${n}" data-k="unitPrice" type="number" min="0" value="${i.unitPrice}"><input class="dd" data-n="${n}" data-k="deliveryDate" type="date" value="${esc(i.deliveryDate || '')}" title="Leave empty to deliver with the order's date"><span class="lt r" id="lt${n}">${money(i.qty * i.unitPrice)}</span><button class="btn sm danger" onclick="syncDraft();draft.items.splice(${n},1);drawOrderForm(${draft.id ? `S.orders.find(o=>o.id==='${draft.id}')` : 'null'})">✕</button></div>`).join('') : '<p class="muted small">No items yet — pick a product below.</p>';
   $$('#items input').forEach((inp) => (inp.oninput = () => { syncDraft(); draft.items.forEach((i, n) => { const el = $('#lt' + n); if (el) el.textContent = money(i.qty * i.unitPrice); }); drawTotals(); }));
   drawTotals();
 }
@@ -272,7 +286,7 @@ function syncDraft() {
   for (const k of ['customerName', 'phone', 'address', 'deliveryDate', 'deliveryType', 'source', 'notes']) if ($('#f_' + k)) draft[k] = $('#f_' + k).value;
   for (const k of ['shipping', 'discount', 'amountPaid']) if ($('#f_' + k)) draft[k] = +$('#f_' + k).value || 0;
   if ($('#f_invoiceShowDelivery')) draft.invoiceShowDelivery = $('#f_invoiceShowDelivery').checked;
-  $$('#items input').forEach((inp) => { const i = draft.items[+inp.dataset.n]; if (i) i[inp.dataset.k] = inp.dataset.k === 'description' ? inp.value : +inp.value || 0; });
+  $$('#items input').forEach((inp) => { const i = draft.items[+inp.dataset.n]; if (i) i[inp.dataset.k] = ['description', 'deliveryDate'].includes(inp.dataset.k) ? inp.value : +inp.value || 0; });
 }
 async function saveOrder(id) {
   syncDraft();

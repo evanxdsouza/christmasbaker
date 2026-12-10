@@ -43,7 +43,14 @@ function renderInvoice(order, settings, res) {
   line(`Invoice No: ${order.invoiceNo || order.number}`);
   const longDate = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
   line(`Date: ${longDate(order.invoiceDate || order.created)}`);
-  if (order.invoiceShowDelivery && order.deliveryDate) line(`${order.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery'} Date: ${longDate(order.deliveryDate)}`);
+  const itemDate = (i) => i.deliveryDate || order.deliveryDate || '';
+  const dates = [...new Set((order.items || []).map(itemDate).filter(Boolean))].sort();
+  const split = order.invoiceShowDelivery && dates.length > 1; // several delivery days: list them and date each line
+  const kind = order.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery';
+  if (split) {
+    const h = doc.heightOfString(`${kind} Dates: ${dates.map(longDate).join(', ')}`, { width: TW });
+    doc.text(`${kind} Dates: ${dates.map(longDate).join(', ')}`, L, y, { width: TW }); y += h + 4;
+  } else if (order.invoiceShowDelivery && dates.length) line(`${kind} Date: ${longDate(dates[0])}`);
   y += 12;
   line(`Customer: ${order.customerName}`);
   if (order.phone) line(`Phone: ${order.phone}`);
@@ -75,7 +82,8 @@ function renderInvoice(order, settings, res) {
   cell(3, `Line Total (${cur})`, y, { bold: true, align: 'center', uni: true });
   y += rowH;
 
-  const rows = (order.items || []).map((i) => [i.description || i.name, i.qty, money(i.unitPrice), money(i.qty * i.unitPrice)]);
+  const shortDate = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const rows = (order.items || []).map((i) => [(i.description || i.name) + (split && itemDate(i) ? ` (${shortDate(itemDate(i))})` : ''), i.qty, money(i.unitPrice), money(i.qty * i.unitPrice)]);
   const extra = [];
   extra.push(['Shipping', '', '', t.shipping ? money(t.shipping) : '']);
   if (t.discount) extra.push(['Discount', '', '', '-' + money(t.discount)]);
