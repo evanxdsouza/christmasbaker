@@ -26,8 +26,11 @@ const totals = (o) => {
 // One order can go out on several days: each item may carry its own deliveryDate, blank = the order's main date.
 const itemDate = (o, i) => i.deliveryDate || o.deliveryDate || '';
 const orderDates = (o) => [...new Set(o.items.map((i) => itemDate(o, i)).filter(Boolean))].sort();
-const nextDate = (o) => { const d = orderDates(o); return d.find((x) => x >= today()) || d[d.length - 1] || ''; };
-const fdates = (o) => { const d = orderDates(o); return d.length > 1 ? `${fdate(nextDate(o))} <span class="chip grey" title="${d.map(fdate).join(', ')}">${d.length} days</span>` : fdate(d[0]); };
+const isDelivered = (o, i) => !!i.deliveredAt || o.status === 'Delivered';
+const dayDone = (o, d) => itemsOn(o, d).every((i) => isDelivered(o, i));
+const openDates = (o) => orderDates(o).filter((d) => !dayDone(o, d));
+const nextDate = (o) => { const d = orderDates(o), open = openDates(o); return open[0] || d[d.length - 1] || ''; };
+const fdates = (o) => { const d = orderDates(o), done = d.length - openDates(o).length; return d.length > 1 ? `${fdate(nextDate(o))} <span class="chip grey" title="${d.map((x) => fdate(x) + (dayDone(o, x) ? ' ✓' : '')).join(', ')}">${done ? `${done} of ${d.length} delivered` : `${d.length} days`}</span>` : fdate(d[0]); };
 const itemsOn = (o, d) => o.items.filter((i) => itemDate(o, i) === d);
 const payChip = (o) => {
   if (o.status === 'Cancelled') return '';
@@ -100,9 +103,8 @@ async function dashboard() {
   setActions('<button class="btn primary" onclick="orderForm()">+ New order</button>');
   // One row per delivery day, so an order split over several days shows on each of them
   const upcoming = S.orders.filter((o) => !['Delivered', 'Cancelled', 'Pending'].includes(o.status)).flatMap((o) => {
-    const d = orderDates(o);
-    const ahead = d.filter((x) => x >= today());
-    return (ahead.length ? ahead : d.length ? [d[d.length - 1]] : ['']).map((date) => ({ o, date, items: date ? itemsOn(o, date) : o.items, split: d.length > 1 }));
+    const d = orderDates(o), open = openDates(o);
+    return (open.length ? open : d.length ? [d[d.length - 1]] : ['']).map((date) => ({ o, date, items: date ? itemsOn(o, date) : o.items, split: d.length > 1 }));
   }).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999')).slice(0, 6);
   const months = Object.entries(st.months).sort().slice(-6);
   const max = Math.max(1, ...months.map((m) => m[1]));
@@ -116,7 +118,7 @@ async function dashboard() {
   </div>
   <div class="grid cols2" style="margin-top:16px">
     <div class="card"><h3>Upcoming deliveries</h3>
-      ${upcoming.length ? `<table>${upcoming.map(({ o, date, items, split }) => `<tr class="click" onclick="orderDetail('${o.id}')"><td><b>${esc(o.customerName)}</b><div class="small muted">${o.number} · ${split ? items.map((i) => `${i.qty}× ${esc(i.description)}`).join(', ') : `${items.reduce((s, i) => s + i.qty, 0)} items`}</div></td><td>${fdate(date)}${split ? '<div class="small muted">part of order</div>' : ''}</td><td class="r"><span class="chip ${STATUS_CHIP[o.status]}">${o.status}</span></td></tr>`).join('')}</table>` : empty('🎁', 'No open orders right now.')}
+      ${upcoming.length ? `<table>${upcoming.map(({ o, date, items, split }) => `<tr class="click" onclick="orderDetail('${o.id}')"><td><b>${esc(o.customerName)}</b><div class="small muted">${o.number} · ${split ? items.map((i) => `${i.qty}× ${esc(i.description)}`).join(', ') : `${items.reduce((s, i) => s + i.qty, 0)} items`}</div></td><td>${date && date < today() ? `<span style="color:var(--red)">${fdate(date)}</span>` : fdate(date)}${split ? '<div class="small muted">part of order</div>' : ''}</td><td class="r"><span class="chip ${STATUS_CHIP[o.status]}">${o.status}</span></td></tr>`).join('')}</table>` : empty('🎁', 'No open orders right now.')}
     </div>
     <div class="card"><h3>Orders by stage</h3>
       <div style="display:grid;gap:8px;margin-top:10px">${FLOW.map((s) => `<div style="display:flex;justify-content:space-between"><span>${s}</span><b>${st.byStatus[s]}</b></div>`).join('')}</div>
@@ -177,16 +179,16 @@ function orderDetail(id) {
   const t = totals(o);
   const next = FLOW[FLOW.indexOf(o.status) + 1];
   const dates = orderDates(o), split = dates.length > 1;
-  const when = split ? ` ${o.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery'} days: ${dates.map((d) => `${fdate(d)} (${itemsOn(o, d).map((i) => `${i.qty}× ${i.description}`).join(', ')})`).join('; ')}.` : dates.length ? ` ${o.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery'}: ${fdate(dates[0])}.` : '';
+  const when = split ? ` ${o.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery'} days: ${dates.map((d) => `${fdate(d)} (${itemsOn(o, d).map((i) => `${i.qty}× ${i.description}`).join(', ')})${dayDone(o, d) ? ' ✓ delivered' : ''}`).join('; ')}.` : dates.length ? ` ${o.deliveryType === 'Pickup' ? 'Pickup' : 'Delivery'}: ${fdate(dates[0])}.` : '';
   const msg = `Hi ${o.customerName.split(' ')[0]}! 🎄 Your order ${o.number} from ${S.settings.businessName} is now *${o.status}*.` + when + ` Track it here: ${trackUrl(o)}`;
   modal(`
   <div style="display:flex;justify-content:space-between;gap:10px;align-items:start"><div><h2>${o.number} · ${esc(o.customerName)}</h2><div class="muted small">Placed ${fdate(o.created)} · via ${esc(o.source)}${o.trackCode ? ` · Track code <b>${o.trackCode}</b>` : ''}</div></div><button class="btn sm" onclick="closeModal()">✕</button></div>
   ${statusSteps(o)}
   <div class="grid cols2" style="gap:12px;margin:8px 0">
     <div><label>Contact</label>${esc(o.phone) || '—'}<div class="small muted">${esc(o.address) || 'No address'}</div></div>
-    <div><label>${esc(o.deliveryType)}${split ? ` · ${dates.length} days` : ''}</label>${split ? dates.map((d) => `<div><b>${fdate(d)}</b> <span class="small muted">${itemsOn(o, d).map((i) => `${i.qty}× ${esc(i.description)}`).join(', ')}</span></div>`).join('') + (itemsOn(o, '').length ? `<div><b>No date yet</b> <span class="small muted">${itemsOn(o, '').map((i) => `${i.qty}× ${esc(i.description)}`).join(', ')}</span></div>` : '') : fdate(dates[0])}${o.notes ? `<div class="small muted">📝 ${esc(o.notes)}</div>` : ''}</div>
+    <div><label>${esc(o.deliveryType)}${split ? ` · ${dates.length} days` : ''}</label>${split ? [...dates, ...(itemsOn(o, '').length ? [''] : [])].map((d) => dayTick(o, d)).join('') : fdate(dates[0])}${o.notes ? `<div class="small muted">📝 ${esc(o.notes)}</div>` : ''}</div>
   </div>
-  <table><tr><th>Item</th>${split ? '<th>Date</th>' : ''}<th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr>${[...o.items].sort((a, b) => split ? (itemDate(o, a) || '9999').localeCompare(itemDate(o, b) || '9999') : 0).map((i) => `<tr><td>${esc(i.description)}</td>${split ? `<td>${fdate(itemDate(o, i))}</td>` : ''}<td class="r">${i.qty}</td><td class="r">${money(i.unitPrice)}</td><td class="r">${money(i.qty * i.unitPrice)}</td></tr>`).join('')}</table>
+  <table><tr><th>Item</th>${split ? '<th>Date</th>' : ''}<th class="r">Qty</th><th class="r">Price</th><th class="r">Total</th></tr>${[...o.items].sort((a, b) => split ? (itemDate(o, a) || '9999').localeCompare(itemDate(o, b) || '9999') : 0).map((i) => `<tr><td>${esc(i.description)}</td>${split ? `<td>${fdate(itemDate(o, i))}${isDelivered(o, i) ? ' <span class="chip">✓ Delivered</span>' : ''}</td>` : ''}<td class="r">${i.qty}</td><td class="r">${money(i.unitPrice)}</td><td class="r">${money(i.qty * i.unitPrice)}</td></tr>`).join('')}</table>
   <div class="totals"><div><span>Subtotal</span><span>${money(t.sub)}</span></div>${o.shipping ? `<div><span>Shipping</span><span>${money(o.shipping)}</span></div>` : ''}${o.discount ? `<div><span>Discount</span><span>-${money(o.discount)}</span></div>` : ''}<div class="grand"><span>Total</span><span>${money(t.total)}</span></div><div><span>Paid</span><span>${money(t.paid)}</span></div><div style="color:${t.balance > 0 ? 'var(--red)' : 'var(--green)'}"><b>Balance</b><b>${money(t.balance)}</b></div></div>
   <hr>
   ${o.status === 'Pending' ? `<div class="foot" style="justify-content:flex-start"><button class="btn green" onclick="confirmOrder('${o.id}')">Confirm order</button><button class="btn" onclick="orderForm('${o.id}')">Edit order</button><button class="btn danger" onclick="delOrder('${o.id}')">Delete order</button></div>` : `<div class="foot" style="justify-content:flex-start">
@@ -203,6 +205,17 @@ function orderDetail(id) {
     <button class="btn" onclick="orderForm('${o.id}')">Edit</button>
     <button class="btn danger" onclick="delOrder('${o.id}')">Delete</button>
   </div>`}`, { wide: true });
+}
+// One line of the delivery schedule, with a tick to mark that day handed over
+function dayTick(o, d) {
+  const items = itemsOn(o, d), done = dayDone(o, d), can = !['Pending', 'Cancelled'].includes(o.status);
+  const at = done && items.map((i) => i.deliveredAt).filter(Boolean).sort().pop();
+  return `<label class="daytick ${done ? 'done' : ''}">${can ? `<input type="checkbox" ${done ? 'checked' : ''} onchange="deliverDay('${o.id}','${d}',this.checked)">` : ''}<span><b>${d ? fdate(d) : 'No date yet'}</b> <span class="small muted">${items.map((i) => `${i.qty}× ${esc(i.description)}`).join(', ')}</span>${done ? `<span class="small" style="color:var(--green)"> · delivered${at ? ' ' + fdate(new Date(at).toISOString()) : ''}</span>` : ''}</span></label>`;
+}
+async function deliverDay(id, date, on) {
+  const o = await api('POST', `/api/orders/${id}/deliver-day`, { date, delivered: on });
+  await loadAll(); route(); orderDetail(id);
+  toast(on ? (o.status === 'Delivered' ? 'All delivered — order marked Delivered 🎄' : 'Day marked delivered') : 'Day marked not delivered');
 }
 async function setStatus(id, status) {
   await api('PUT', '/api/orders/' + id, { status });
@@ -608,9 +621,9 @@ function sales() {
   const groups = new Map();
   for (const o of S.orders) {
     if (o.status === 'Pending' || o.status === 'Cancelled') continue;
-    const done = o.status === 'Delivered';
-    if (!inPeriod(done ? delivAt(o) : o.created)) continue;
     for (const i of o.items) {
+      const done = isDelivered(o, i);
+      if (!inPeriod(done ? i.deliveredAt || delivAt(o) : o.created)) continue;
       const p = S.products.find((x) => x.id === i.productId);
       const key = p ? p.id : 'custom:' + i.name;
       const g = groups.get(key) || { name: p ? p.name : i.name, sizes: new Map(), delivered: 0, open: 0, revenue: 0 };
@@ -660,7 +673,7 @@ async function accounts() {
     <tr><th colspan="2">Expenses</th></tr>${list(pl.expense) || '<tr><td colspan="2" class="muted small">None yet</td></tr>'}
     <tr><td><b>Total expenses</b></td><td class="r"><b>${money(pl.totalExpense)}</b></td></tr>
     <tr><td><b>${pl.profit < 0 ? 'Loss' : 'Profit'}</b></td><td class="r" style="color:${pl.profit < 0 ? 'var(--red)' : 'var(--green)'};font-size:18px"><b>${money(pl.profit)}</b></td></tr></table>
-    <p class="small muted">Sales and the cost of the cakes in them count once the order is Delivered. Ingredients, packaging and gas you buy sit in Baking stock until then. Your own time isn't an expense here — the profit is what you earned for it.</p>
+    <p class="small muted">Sales and the cost of the cakes in them count once the order is Delivered — or day by day, when an order delivered over several days has each day ticked off. Ingredients, packaging and gas you buy sit in Baking stock until then. Your own time isn't an expense here — the profit is what you earned for it.</p>
     ${A.uncosted.length ? `<p class="small" style="color:var(--red)">⚠ No cost set for ${A.uncosted.map(esc).join(', ')} — give ${A.uncosted.length === 1 ? 'it' : 'them'} a recipe or a cost on the Products page, or profit is overstated.</p>` : ''}</div>`;
   const bsCard = `<div class="card"><h3>Balance sheet <span class="small muted" style="font-family:Inter">${u.acctPeriod === 'all' ? 'today' : 'at end of period'}</span></h3><table style="margin-top:8px">
     <tr><th colspan="2">What the business has</th></tr>${list(bs.assets)}<tr><td><b>Total assets</b></td><td class="r"><b>${money(bs.totalAssets)}</b></td></tr>

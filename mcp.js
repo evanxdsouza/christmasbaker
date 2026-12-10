@@ -32,7 +32,7 @@ customers: name, phone, address, notes. ingredients: name, unit (g/kg/ml/l/pcs),
 expenses: date (YYYY-MM-DD), category, description, amount. assets: name, file (URL), type, tag.
 journal (create only): debit, credit (account codes from get_accounts), amount, date, memo.
 orders (update only): status (New, Confirmed, Baking, Ready, Out for delivery, Delivered, Cancelled), amountPaid, deliveryDate, deliveryType, address, phone, notes, items, shipping, discount.
-An order item can have its own deliveryDate (YYYY-MM-DD) when one order goes out on several days; blank means the order's deliveryDate. Sending items replaces the whole list, so send every item.`;
+An order item can have its own deliveryDate (YYYY-MM-DD) when one order goes out on several days; blank means the order's deliveryDate. Items handed over have deliveredAt (ms); use mark_day_delivered rather than setting it. Sending items replaces the whole list, so send every item unchanged apart from your edit.`;
 
 const TOOLS = [
   { name: 'get_dashboard', description: 'Business overview: order counts by status, revenue, collected, outstanding, profit, best sellers, low-stock ingredients.', inputSchema: obj({}), annotations: RO, run: (c) => c.api('GET', '/api/stats') },
@@ -82,6 +82,11 @@ const TOOLS = [
       source: str('Where the order came from, e.g. Instagram, WhatsApp'), notes: str('Notes'),
     }, ['customerName', 'items']),
     run: (c, a) => c.api('POST', '/api/orders', a),
+  },
+  {
+    name: 'mark_day_delivered', description: "Tick off (or untick) one delivery day of an order that goes out over several days: every item due that day is marked handed over and counted as sold. Ticking the last open day marks the whole order Delivered.", annotations: { openWorldHint: false },
+    inputSchema: obj({ id: str('Order id'), date: str("YYYY-MM-DD: the items' delivery day (an item without its own date uses the order's deliveryDate)"), delivered: { type: 'boolean', description: 'false to untick; default true' } }, ['id', 'date']),
+    run: (c, a) => c.api('POST', `/api/orders/${encodeURIComponent(a.id)}/deliver-day`, { date: a.date, delivered: a.delivered !== false }),
   },
   {
     name: 'get_invoice_link', description: "Link to an order's invoice PDF (gives the order an invoice number the first time it's opened).", annotations: RO,

@@ -74,7 +74,25 @@ const cleanItems = (items = []) => items
     productId: i.productId || '', name: i.name || i.description, description: i.description || i.name, qty: Number(i.qty) || 1, unitPrice: Number(i.unitPrice) || 0, cost: Number(i.cost) || 0,
     // An item can go out on its own day; blank means it goes with the order's delivery date.
     deliveryDate: /^\d{4}-\d{2}-\d{2}$/.test(i.deliveryDate || '') ? i.deliveryDate : '',
+    deliveredAt: Number(i.deliveredAt) > 0 ? Number(i.deliveredAt) : null, // set when the item's delivery day is ticked off
   }));
+const itemDay = (o, i) => i.deliveryDate || o.deliveryDate || '';
+
+// Keep the per-item delivered ticks in step with the order status.
+function setOrderStatus(o, status, now = Date.now()) {
+  const prev = o.status;
+  if (status === prev) return;
+  if (prev === 'Delivered' && status !== 'Cancelled') {
+    // Undo what reaching Delivered ticked off: the items stamped at (or after) that moment
+    const at = ([...o.history].reverse().find((h) => h.status === 'Delivered') || {}).at || 0;
+    for (const i of o.items) if (i.deliveredAt && i.deliveredAt >= at) i.deliveredAt = null;
+  }
+  o.status = status;
+  o.history.push({ status, at: now });
+  if (status === 'Delivered') for (const i of o.items) if (!i.deliveredAt) i.deliveredAt = now;
+  if (prev === 'New' && status === 'Confirmed') adjustStock(o, -1);
+  if (status === 'Cancelled' && prev !== 'New' && prev !== 'Cancelled') adjustStock(o, +1);
+}
 
 // Deduct product stock (when tracked) as orders are confirmed; restore if cancelled.
 function adjustStock(order, dir) {
@@ -241,18 +259,39 @@ app.put('/api/orders/:id', (req, res) => {
   const o = db().orders.find((x) => x.id === req.params.id);
   if (!o) return res.sendStatus(404);
   const b = req.body;
-  const prevStatus = o.status;
   for (const k of ['customerName', 'phone', 'address', 'deliveryDate', 'deliveryType', 'notes', 'source']) if (k in b) o[k] = b[k];
   for (const k of ['shipping', 'discount', 'amountPaid']) if (k in b) o[k] = Number(b[k]) || 0;
   if ('invoiceShowDelivery' in b) o.invoiceShowDelivery = !!b.invoiceShowDelivery;
   if ('items' in b) o.items = cleanItems(b.items);
-  if (b.status && o.status !== 'Pending' && b.status !== o.status && STATUSES.includes(b.status)) { // Pending orders only leave that state through /confirm
-    o.status = b.status;
-    o.history.push({ status: b.status, at: Date.now() });
-    if (prevStatus === 'New' && b.status === 'Confirmed') adjustStock(o, -1);
-    if (b.status === 'Cancelled' && prevStatus !== 'New' && prevStatus !== 'Cancelled') adjustStock(o, +1);
-  }
+  if (b.status && o.status !== 'Pending' && b.status !== o.status && STATUSES.includes(b.status)) setOrderStatus(o, b.status); // Pending orders only leave that state through /confirm
   upsertCustomer(o);
+  store.save();
+  res.json(o);
+});
+
+// Tick (or untick) one delivery day of an order. Ticking the last open day marks the whole order Delivered;
+// unticking a day of a Delivered order puts it back to the stage it was at before.
+app.post('/api/orders/:id/deliver-day', (req, res) => {
+  const o = db().orders.find((x) => x.id === req.params.id);
+  if (!o) return res.sendStatus(404);
+  if (['Pending', 'Cancelled'].includes(o.status)) return res.status(400).json({ error: `A ${o.status.toLowerCase()} order can't be delivered` });
+  const date = String((req.body || {}).date || '');
+  const on = (req.body || {}).delivered !== false;
+  const items = o.items.filter((i) => itemDay(o, i) === date);
+  if (!items.length) return res.status(400).json({ error: 'No items are due on that day' });
+  const now = Date.now();
+  if (on) {
+    for (const i of items) if (!i.deliveredAt) i.deliveredAt = now;
+    if (o.items.every((i) => i.deliveredAt) && o.status !== 'Delivered') setOrderStatus(o, 'Delivered', now);
+  } else {
+    if (o.status === 'Delivered') {
+      const back = [...o.history].reverse().find((h) => !['Delivered', 'Cancelled', 'Pending'].includes(h.status));
+      const keep = o.items.map((i) => i.deliveredAt);
+      setOrderStatus(o, back ? back.status : 'Out for delivery', now);
+      o.items.forEach((i, n) => (i.deliveredAt = keep[n])); // only the day asked for gets unticked
+    }
+    for (const i of items) i.deliveredAt = null;
+  }
   store.save();
   res.json(o);
 });
@@ -351,7 +390,7 @@ app.get('/api/track/:code', (req, res) => {
   // Order numbers are guessable, so those need the last 4 phone digits; the random code is enough on its own.
   if (!o || (o.number.toLowerCase() === req.params.code.toLowerCase() && !(phone && o.phone.replace(/\D/g, '').endsWith(phone.slice(-4))))) return res.status(404).json({ error: 'Order not found' });
   const s = db().settings;
-  res.json({ number: o.number, customerName: o.customerName.split(' ')[0], status: o.status, history: o.history, deliveryDate: o.deliveryDate, deliveryType: o.deliveryType, items: o.items.map((i) => ({ description: i.description, qty: i.qty, deliveryDate: i.deliveryDate || o.deliveryDate })), business: { name: s.businessName, phone: s.phone, instagram: s.instagram }, statuses: STATUSES });
+  res.json({ number: o.number, customerName: o.customerName.split(' ')[0], status: o.status, history: o.history, deliveryDate: o.deliveryDate, deliveryType: o.deliveryType, items: o.items.map((i) => ({ description: i.description, qty: i.qty, deliveryDate: i.deliveryDate || o.deliveryDate, delivered: !!i.deliveredAt || o.status === 'Delivered' })), business: { name: s.businessName, phone: s.phone, instagram: s.instagram }, statuses: STATUSES });
 });
 
 // ---- public catalog (customer facing) ------------------------------------

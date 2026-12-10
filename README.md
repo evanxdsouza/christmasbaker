@@ -15,7 +15,7 @@ Data lives in `data/db.json`, uploads in `uploads/` (Settings → Download backu
 
 - **Dashboard** – open orders, sales, pending payments, profit, best sellers, low ingredients
 - **Orders** – list or board view, status flow (New → Delivered), payments/advances, WhatsApp updates, invoice PDF
-- **Several delivery days in one order** – give any item its own "Deliver on" date (blank = the order's date). The dashboard lists each delivery day separately, and the order, WhatsApp update, tracking page and invoice show which items go on which day
+- **Several delivery days in one order** – give any item its own "Deliver on" date (blank = the order's date). The dashboard lists each delivery day separately, and the order, WhatsApp update, tracking page and invoice show which items go on which day. Tick each day off in the order as it's handed over: that day's items count as sold (in Accounts and Sold per product) from then, and ticking the last day marks the order Delivered
 - **Products** – photos, sizes/prices, cost & margin, stock, lead time, hide/show
 - **Recipes & costing** – a recipe per size (batch yield, ingredients in g/kg/ml/l/pcs, your minutes, gas minutes, packaging); works out the cost per piece including your time (₹/hour) and gas (cylinder price ÷ hours it lasts) and keeps product costs up to date when ingredient prices or rates change
 - **Assets** – library for logos, photos, packaging, PDFs

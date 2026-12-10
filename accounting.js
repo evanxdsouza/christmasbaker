@@ -66,34 +66,70 @@ function orderCost(o, ctx) {
   return { cost: r2(cost), uncosted };
 }
 
+// The items already handed over, grouped by the day they were. Orders marked Delivered before per-day ticks
+// existed have no stamps: all their items count as delivered on the day the order was.
+function deliveredBatches(o) {
+  const whole = ([...o.history].reverse().find((h) => h.status === 'Delivered') || {}).at || o.created;
+  const days = new Map();
+  for (const i of o.items) {
+    const at = i.deliveredAt || (o.status === 'Delivered' ? whole : 0);
+    if (!at) continue;
+    const d = day(at);
+    days.set(d, [...(days.get(d) || []), i]);
+  }
+  return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, items }));
+}
+
 function journal(data) {
   const { orders, expenses, journal: manual = [] } = data;
   const out = [];
   for (const o of orders) {
     if (o.status === 'Cancelled' || o.status === 'Pending') continue;
     const t = orderTotals(o);
-    if (o.status !== 'Delivered') {
+    const batches = deliveredBatches(o);
+    if (!batches.length) {
       // Money taken before delivery is owed to the customer until the order is handed over
       if (t.paid > 0) out.push(entry({ date: day(o.created), ref: o.number, source: 'order', sourceId: o.id, memo: `Advance from ${o.customerName}`, lines: [dr('1000', t.paid), cr('2000', t.paid)] }));
       continue;
     }
-    const at = ([...o.history].reverse().find((h) => h.status === 'Delivered') || {}).at || o.created;
-    out.push(entry({
-      date: day(at), ref: o.number, source: 'order', sourceId: o.id, memo: `Sale to ${o.customerName}`,
-      lines: [
-        dr('1000', t.paid),
-        dr('1100', Math.max(0, t.total - t.paid)),
-        dr('4900', t.discount),
-        cr('4000', t.sub),
-        cr('4100', t.shipping),
-        cr('2000', Math.max(0, t.paid - t.total)), // overpaid: still owed back
-      ],
-    }));
-    const c = orderCost(o, data);
-    out.push({ ...entry({
-      date: day(at), ref: o.number, source: 'order', sourceId: o.id, memo: `Cost of cakes for ${o.customerName}`,
-      lines: [dr('5050', c.cost), cr('1200', c.cost)],
-    }), uncosted: c.uncosted });
+    const costEntry = (date, items, memo) => {
+      const c = orderCost({ ...o, items }, data);
+      out.push({ ...entry({ date, ref: o.number, source: 'order', sourceId: o.id, memo, lines: [dr('5050', c.cost), cr('1200', c.cost)] }), uncosted: c.uncosted });
+    };
+    if (o.status === 'Delivered' && batches.length === 1) {
+      // Handed over in one go: one sale with the payment
+      const date = batches[0].date;
+      out.push(entry({
+        date, ref: o.number, source: 'order', sourceId: o.id, memo: `Sale to ${o.customerName}`,
+        lines: [
+          dr('1000', t.paid),
+          dr('1100', Math.max(0, t.total - t.paid)),
+          dr('4900', t.discount),
+          cr('4000', t.sub),
+          cr('4100', t.shipping),
+          cr('2000', Math.max(0, t.paid - t.total)), // overpaid: still owed back
+        ],
+      }));
+      costEntry(date, o.items, `Cost of cakes for ${o.customerName}`);
+      continue;
+    }
+    // Delivered over several days: the payment sits as an advance and each day's sale uses it up.
+    // Shipping and discount are booked with the last day, once the whole order is handed over.
+    if (t.paid > 0) out.push(entry({ date: day(o.created), ref: o.number, source: 'order', sourceId: o.id, memo: `Advance from ${o.customerName}`, lines: [dr('1000', t.paid), cr('2000', t.paid)] }));
+    let advance = t.paid;
+    batches.forEach((bt, n) => {
+      const last = o.status === 'Delivered' && n === batches.length - 1;
+      const sub = bt.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.unitPrice) || 0), 0);
+      const value = Math.max(0, sub + (last ? t.shipping - t.discount : 0));
+      const used = Math.min(advance, value);
+      advance -= used;
+      const part = `${o.customerName} (${last ? 'last' : 'part'} delivery)`;
+      out.push(entry({
+        date: bt.date, ref: o.number, source: 'order', sourceId: o.id, memo: `Sale to ${part}`,
+        lines: [dr('2000', used), dr('1100', value - used), dr('4900', last ? t.discount : 0), cr('4000', sub), cr('4100', last ? t.shipping : 0)],
+      }));
+      costEntry(bt.date, bt.items, `Cost of cakes for ${part}`);
+    });
   }
   for (const e of expenses) {
     out.push(entry({ date: e.date || day(e.created), ref: 'EXP', source: 'expense', sourceId: e.id, memo: e.title, lines: [dr(EXPENSE_ACCOUNT[e.category] || '5900', e.amount), cr('1000', e.amount)] }));
@@ -153,4 +189,4 @@ function report(data, { from = '', to = '' } = {}) {
   };
 }
 
-module.exports = { ACCOUNTS, journal, report, orderCost };
+module.exports = { ACCOUNTS, journal, report, orderCost, deliveredBatches };
