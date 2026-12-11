@@ -17,7 +17,7 @@ function orderTotals(o) {
 }
 
 function renderInvoice(order, settings, res) {
-  const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: `Invoice ${order.invoiceNo || order.number}`, Author: settings.businessName } });
+  const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: order.invoiceHideNumber ? `Invoice ${order.customerName}` : `Invoice ${order.invoiceNo || order.number}`, Author: settings.businessName } });
   doc.registerFont('R', F('LiberationSans-Regular.ttf'));
   doc.registerFont('B', F('LiberationSans-Bold.ttf'));
   doc.registerFont('U', F('DejaVuSans.ttf')); // Liberation lacks the ₹ glyph, so headers fall back to DejaVu
@@ -40,7 +40,7 @@ function renderInvoice(order, settings, res) {
   doc.font('R').fontSize(11);
   const line = (txt) => { doc.text(txt, L, y); y += 15; };
   if (settings.fssai) line(`FSSAI No: ${settings.fssai}`);
-  line(`Invoice No: ${order.invoiceNo || order.number}`);
+  if (!order.invoiceHideNumber) line(`Invoice No: ${order.invoiceNo || order.number}`);
   const longDate = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
   line(`Date: ${longDate(order.invoiceDate || order.created)}`);
   const itemDate = (i) => i.deliveryDate || order.deliveryDate || '';

@@ -31,7 +31,7 @@ const FIELDS = `Fields — products: name, category, description, variants[{labe
 customers: name, phone, address, notes. ingredients: name, unit (g/kg/ml/l/pcs), stock, reorder, cost (per unit), autoPrice, marketQuery.
 expenses: date (YYYY-MM-DD), category, description, amount. assets: name, file (URL), type, tag.
 journal (create only): debit, credit (account codes from get_accounts), amount, date, memo.
-orders (update only): status (New, Confirmed, Baking, Ready, Out for delivery, Delivered, Cancelled), amountPaid, deliveryDate, deliveryType, address, phone, notes, items, shipping, discount.
+orders (update only): status (New, Confirmed, Baking, Ready, Out for delivery, Delivered, Cancelled), amountPaid, deliveryDate, deliveryType, address, phone, notes, items, shipping, discount, invoiceShowDelivery (bool), invoiceHideNumber (bool: leave the invoice number off the invoice PDF).
 An order item can have its own deliveryDate (YYYY-MM-DD) when one order goes out on several days; blank means the order's deliveryDate. Items handed over have deliveredAt (ms); use mark_day_delivered rather than setting it. Sending items replaces the whole list, so send every item unchanged apart from your edit.`;
 
 const TOOLS = [
@@ -80,6 +80,7 @@ const TOOLS = [
       deliveryDate: str('YYYY-MM-DD (the main delivery day; items can override it)'), deliveryType: str('Delivery or Pickup', { enum: ['Delivery', 'Pickup'] }),
       shipping: { type: 'number' }, discount: { type: 'number' }, amountPaid: { type: 'number', description: 'Advance already paid' },
       source: str('Where the order came from, e.g. Instagram, WhatsApp'), notes: str('Notes'),
+      invoiceHideNumber: { type: 'boolean', description: 'Leave the invoice number off the invoice PDF' },
     }, ['customerName', 'items']),
     run: (c, a) => c.api('POST', '/api/orders', a),
   },

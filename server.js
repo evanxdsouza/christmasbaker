@@ -246,7 +246,7 @@ app.post('/api/orders', (req, res) => {
     id: store.uid(), number: nextOrderNumber(), trackCode: trackCode(), created: Date.now(),
     customerName: b.customerName, phone: b.phone || '', address: b.address || '',
     items: cleanItems(b.items), shipping: Number(b.shipping) || 0, discount: Number(b.discount) || 0,
-    amountPaid: Number(b.amountPaid) || 0, deliveryDate: b.deliveryDate || '', deliveryType: b.deliveryType || 'Delivery', invoiceShowDelivery: !!b.invoiceShowDelivery,
+    amountPaid: Number(b.amountPaid) || 0, deliveryDate: b.deliveryDate || '', deliveryType: b.deliveryType || 'Delivery', invoiceShowDelivery: !!b.invoiceShowDelivery, invoiceHideNumber: !!b.invoiceHideNumber,
     notes: b.notes || '', source: b.source || 'Instagram', status: 'New', history: [{ status: 'New', at: Date.now() }],
   };
   upsertCustomer(o);
@@ -262,6 +262,7 @@ app.put('/api/orders/:id', (req, res) => {
   for (const k of ['customerName', 'phone', 'address', 'deliveryDate', 'deliveryType', 'notes', 'source']) if (k in b) o[k] = b[k];
   for (const k of ['shipping', 'discount', 'amountPaid']) if (k in b) o[k] = Number(b[k]) || 0;
   if ('invoiceShowDelivery' in b) o.invoiceShowDelivery = !!b.invoiceShowDelivery;
+  if ('invoiceHideNumber' in b) o.invoiceHideNumber = !!b.invoiceHideNumber;
   if ('items' in b) o.items = cleanItems(b.items);
   if (b.status && o.status !== 'Pending' && b.status !== o.status && STATUSES.includes(b.status)) setOrderStatus(o, b.status); // Pending orders only leave that state through /confirm
   upsertCustomer(o);
@@ -379,7 +380,7 @@ app.get('/api/orders/:id/invoice.pdf', (req, res) => {
   if (o.status === 'Pending') return res.status(400).send('Confirm this order before invoicing it');
   ensureInvoiceNo(o);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="Invoice-${o.invoiceNo}-${o.customerName.replace(/[^\w]+/g, '_')}.pdf"`);
+  res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="Invoice-${o.invoiceHideNumber ? '' : o.invoiceNo + '-'}${o.customerName.replace(/[^\w]+/g, '_')}.pdf"`);
   renderInvoice(o, db().settings, res);
 });
 
